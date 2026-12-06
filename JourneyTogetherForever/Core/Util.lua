@@ -28,8 +28,10 @@ function ns:On(event, fn)
   table.insert(listeners[event], fn)
 end
 
+-- Each listener guarded (ns.Guard, Core/Init.lua): one listener's error never stops the others, nor what fired the
+-- event (the check of 22 Nov 2026: an error in a Part of the game listener stopped founding a fellowship).
 function ns:Fire(event, ...)
-  for _, fn in ipairs(listeners[event] or {}) do fn(...) end
+  for _, fn in ipairs(listeners[event] or {}) do ns.Guard(event, fn, ...) end
 end
 
 ---------------------------------------------------------------------------
@@ -220,13 +222,20 @@ function ns.TimeLeft(sec)
 end
 
 ---------------------------------------------------------------------------
--- Addon versions: "v1.2.3" or "1.2.3-beta" -> { 1, 2, 3 }; nil for a development copy ("v2.1.0").
+-- Addon versions: "v1.2.3" or "1.2.3-beta" -> { 1, 2, 3 }; nil for a development copy ("v3.1.0").
 ---------------------------------------------------------------------------
 function ns.ParseVersion(v)
   if type(v) ~= "string" then return nil end
   local a, b, c = v:match("^v?(%d+)%.(%d+)%.?(%d*)")
   if not a then return nil end
   return { tonumber(a), tonumber(b), tonumber(c) or 0 }
+end
+
+-- A version to show: "dev" for a development copy, whose "v3.1.0" no packager filled in (#138, the check
+-- of 26 Nov 2026: Report a bug and the conflict report showed the token).
+function ns.VersionText(v)
+  if v == nil then return "?" end
+  return ns.ParseVersion(v) and v or "dev"
 end
 
 -- Is version a newer than b? False when either is unknown.
@@ -250,17 +259,25 @@ local CLS_INK = { WARRIOR = "7A5230", PALADIN = "A8406E", HUNTER = "4E7A2A", ROG
 -- Item quality colours (0 poor … 7 heirloom): bright on dark themes, ink on light ones.
 local QCOL = { [0] = "9D9D9D", "FFFFFF", "1EFF00", "0070DD", "A335EE", "FF8000", "E6CC80", "00CCFF" }
 local QCOL_INK = { [0] = "6B6B6B", "3B2410", "1E7A00", "0058B0", "7A1FB8", "B85A00", "8A7A40", "007A99" }
-function ns.QualityHex(q, light) return (light and QCOL_INK or QCOL)[q or 1] or QCOL[1] end
+function ns.QualityHex(q, light)
+  local hex = (light and QCOL_INK or QCOL)[q or 1] or QCOL[1]
+  if light and ns.Theme and ns.Theme.ReadableHex then hex = ns.Theme:ReadableHex(hex) end
+  return hex
+end
 
 -- Returns a hex colour for a class token ("WARRIOR"), or nil for unknown classes.
 function ns.ClassHex(token, light)
   if not token then return nil end
   local hex = (light and CLS_INK or CLS)[token]
-  if hex then return hex end
-  local c = RAID_CLASS_COLORS and RAID_CLASS_COLORS[token]
-  if not c then return nil end
-  local k = light and 0.55 or 1
-  return ("%02X%02X%02X"):format(c.r * 255 * k, c.g * 255 * k, c.b * 255 * k)
+  if not hex then
+    local c = RAID_CLASS_COLORS and RAID_CLASS_COLORS[token]
+    if not c then return nil end
+    local k = light and 0.55 or 1
+    hex = ("%02X%02X%02X"):format(c.r * 255 * k, c.g * 255 * k, c.b * 255 * k)
+  end
+  -- (On the paper, dark enough to read: the mage's teal measured 2.1 to 1, the check of 28 Nov 2026 15:28.)
+  if light and ns.Theme and ns.Theme.ReadableHex then hex = ns.Theme:ReadableHex(hex) end
+  return hex
 end
 
 -- Another addon's chat command, by any of its names ("/dj"): its function in SlashCmdList, or nil when that addon

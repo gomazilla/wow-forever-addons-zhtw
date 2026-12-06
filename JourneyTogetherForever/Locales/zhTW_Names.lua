@@ -1,4 +1,4 @@
--- 繁體中文 (zhTW)：地城、首領、地區名稱。由 zhnames.py 依遊戲資料表（wago.tools build 1.60.1.70959）產生，勿手改。
+-- 繁體中文 (zhTW)：地城、首領、地區名稱。由 zhnames.py 依遊戲資料表（wago.tools build 1.60.1.71309）產生，勿手改。
 -- 接任務的 NPC：遊戲資料表沒有，先顯示英文；在遊戲裡打開該 NPC 的任務對話時記下中文名（存檔 JTFzhTWNames）。
 local _, ns = ...
 if GetLocale() ~= "zhTW" then return end
@@ -539,7 +539,6 @@ local N = {
     ["Duskwood"] = "暮色森林",
     ["Dustwallow Marsh"] = "塵泥沼澤",
     ["Eastern Plaguelands"] = "東瘟疫之地",
-    ["Elwynn Forest"] = "艾爾文森林",
     ["Felwood"] = "費伍德森林",
     ["Feralas"] = "菲拉斯",
     ["Hillsbrad Foothills"] = "希爾斯布萊德丘陵",

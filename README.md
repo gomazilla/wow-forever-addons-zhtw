@@ -4,7 +4,7 @@
 
 | 插件 | 版本 | 下載 |
 |---|---|---|
-| Journey Together Forever（繁中化） | v2.1.0 | [下載 zip](../../releases/tag/JourneyTogetherForever-v2.1.0-zhtw) |
+| Journey Together Forever（繁中化） | v3.1.0 | [下載 zip](../../releases/tag/JourneyTogetherForever-v3.1.0-zhtw) |
 | AH Snapshot（自製） | v1.3.1 | [下載 zip](../../releases/tag/AHSnapshot-v1.3.1) |
 
 ## 自製插件
@@ -20,7 +20,7 @@
 1. 到 [Releases](../../releases) 下載對應插件的 `…-zhTW.zip`。
 2. 解壓縮到 `World of Warcraft\_forever_\Interface\AddOns\`，覆蓋原本的資料夾。
    解完應該是 `AddOns\JourneyTogetherForever\JourneyTogetherForever.toc`，不要多一層資料夾。
-3. 進遊戲 `/reload`。中文用戶端會自動切成中文；也可以在插件的設定頁「語言」手動選。
+3. 完全重開遊戲（第一次裝要重開，之後更新 `/reload` 即可）。中文用戶端會直接顯示中文。
 
 ## 注意
 
@@ -29,14 +29,16 @@
 
 ## 除了翻譯還改了什麼（Journey Together Forever）
 
-- 設定頁加上「繁體中文」語言選項，中文用戶端自動切換；介面改用遊戲內建中文字型。
+- 中文用戶端直接顯示中文（原作者 v3.0 起只留英文、拿掉語言選單，所以沒有切回英文的選項）；介面改用遊戲內建中文字型。
 - 修正：中文角色名的第一個字被吃掉，導致邀請送不到（`Core/Util.lua`、`Fellowship/Conflicts.lua`）。
-- 地城、首領、任務名稱保留英文，因為插件要拿它們比對遊戲資料。
+- 地城、首領、地區、調諧任務名稱另外顯示成台服中文名（插件內部比對仍用英文）；NPC 名字在遊戲中遇到後會記下中文。
 
 repo 裡的 `JourneyTogetherForever/` 只放改過的檔案，方便看差異；要安裝請用 Releases 的完整 zip。
 
 ## 更新紀錄
 
+- v3.1.0：跟上原作者 v3.1.0（新增營火小遊戲、團隊副本、地城縮寫等大量新內容的翻譯）。
+- v2.1.0：地城、首領、地區、任務名稱中文化。
 - v2.0.0：跟上原作者 v2.0.0（新增獨自冒險等新功能的翻譯），並修正幾句被舊譯文蓋掉的說明。
 - v1.10.0：跟上原作者 v1.10.0。
 - v1.9.0：跟上原作者 v1.9.0。

@@ -58,6 +58,8 @@ local function buildAttune(pf, width)
   pf.alscroll = UI.Scroll(pf.left)
   pf.alscroll:SetPoint("TOPLEFT", 0, -34); pf.alscroll:SetPoint("BOTTOMRIGHT")
   local Lc = pf.alscroll.child
+  -- (The grid is short: its page ends in a sketch, the check of 29 Nov 2026, shot 99: one line on a bare page.)
+  pf.alArt = UI.PageArt(pf.alscroll, "Quest")
   pf.aNone = UI.SketchLine(Lc, width, "EmptySince")
   local colW = (width - ATT_NAME_W) / ATT_COLS
   pf.aHead = CreateFrame("Frame", nil, Lc)
@@ -209,6 +211,7 @@ local function refreshAttune(pf, f, me)
     s:Place(pf.aMore, 14, 4)
   end
   pf.alscroll:SetContentHeight(s.y + 8)
+  pf.alArt:Fit(s.y)
 
   -- The chosen attunement: its steps, and who has done each.
   local a = list[pf.attSel]
@@ -256,20 +259,26 @@ local function refreshAttune(pf, f, me)
     else
       r:Place(pf.aStepsHead, 29, 4)
       local light = Theme:Current().light
+      local stepName = {}
+      for i, st in ipairs(a.steps) do stepName[i] = ns.Quests.Name(st[1][1], st[2]) end
+      stepName = ns.DungeonPage.Parts(stepName) -- ("The True Masters" six times: "(part 2)" on)
       for i, st in ipairs(a.steps) do
         local p = pf.aSteps:Get(i)
         if not p then break end
         nSteps = i
         local ok, here = mine.steps[i], mine.at == i
         local gold = light and "B8742A" or "D8A850"
-        p.ring:SetColorTexture(ns.Hex(here and gold or (ok and "3E7A3A" or "7A6A55")))
+        -- (A step still to come in the page's line colour, its number in ink, as the Chapter page's stages: every step a dark
+        -- disc read alike, the check of 29 Nov 2026, shot 100.)
+        if here or ok then p.ring:SetColorTexture(ns.Hex(here and gold or "3E7A3A")) else p.ring:SetColorTexture(Theme:RGBA("line")) end
+        p.n:SetTextColor(Theme:RGBA((here or ok) and "white" or "ink"))
         p:SetBackdropColor(Theme:RGBA(here and gold or "3E7A3A", (here or ok) and 0.16 or 0))
         p:SetBackdropBorderColor(Theme:RGBA(here and gold or (ok and "3E7A3A" or "line"), here and 1 or 0.9))
         p.link:SetColorTexture(Theme:RGBA(ok and "3E7A3A" or "line", 0.9))
         p.link:SetShown(i < #a.steps)
         p.check:SetShown(ok); p.n:SetShown(not ok); p.n:SetText(i)
         p:SetQuest(st[1])
-        p.title:SetText(ns.Quests.Name(st[1][1], st[2]) .. (here and ("  ·  " .. L.Q_YOU_ARE_HERE) or ""))
+        p.title:SetText(stepName[i] .. (here and ("  ·  " .. L.Q_YOU_ARE_HERE) or ""))
         local on = {}
         for _, n in ipairs(heroes) do
           if n ~= me then
@@ -277,7 +286,8 @@ local function refreshAttune(pf, f, me)
             if hp.at == i then on[#on + 1] = ns.Short(n) end
           end
         end
-        p.heroes:SetText(#on > 0 and L.ATT_ON_IT:format(table.concat(on, ", ")) or "")
+        -- (Under a step you have done: who is still on it; "On this step" read as if you were, shot 100.)
+        p.heroes:SetText(#on > 0 and (ok and L.ATT_STILL_ON or L.ATT_ON_IT):format(table.concat(on, ", ")) or "")
         p.heroes:ClearAllPoints(); p.heroes:SetPoint("TOPLEFT", p.title, "BOTTOMLEFT", 0, -2)
         local h = math.max(24, p.title:GetStringHeight() + (#on > 0 and p.heroes:GetStringHeight() + 4 or 0) + 4)
           + 2 * ATT_PAD
@@ -297,11 +307,15 @@ end
 -- The Dungeon quests tab (U213, the owner, 15 Nov 2026): the dungeon quest log, the chapter to finish first on the left
 -- page and Start early on the right (QL:Plan; the owner, 17 Nov 2026: it was Under way and Open now, "I don't
 -- understand this layout"). Each quest the Dungeon page's row (U258, the owner, 18 Nov 2026: "the same structure as in
--- the dungeons page"), open: where it starts and its chain's steps, each with Show on map (U259); a click folds it in
--- place, on the tab and in the Overview's panel alike (one log). Its dungeon's heading opens the Dungeon page.
-local logOpen = { opened = {}, openDefault = true }
+-- the dungeons page"), short: a click opens its card on its Dungeon page's Quests tab (U310: where it starts, its
+-- steps and Show on map live there, one home), on the tab and in the Overview's panel alike. Its dungeon's heading
+-- opens the Dungeon page. early: the Start early dungeons opened (U293), shared by the tab and the panel.
+local logOpen = { fold = false, early = {},
+  onPick = function(p) ns.Window:HidePanels(); ns.DungeonPage:Open(p.key, p.id) end }
 
 -- A dungeon's heading over its rows (U230: its name and chapter were on every row); a click opens its Dungeon page.
+-- Under Start early (U293, the owner, 21 Nov 2026) it is the dungeon's one line instead, "Blackfathom Deeps  ·  Chapter
+-- IV  ·  4 quests open to you", and a click opens or folds its quests under it.
 local function logHead(parent, width)
   local b = CreateFrame("Button", nil, parent)
   b:SetSize(width, 20)
@@ -309,20 +323,31 @@ local function logHead(parent, width)
   hl:SetPoint("TOPLEFT", -4, 2); hl:SetPoint("BOTTOMRIGHT", 4, -2); hl:SetColorTexture(1, 0.9, 0.6, 0.12)
   b.text = UI.Text(b, 13, "accentText", "title")
   b.text:SetPoint("LEFT")
-  b:SetScript("OnClick", function() if b.key then ns.Window:HidePanels(); ns.DungeonPage:Open(b.key) end end)
-  UI.Tooltip(b, L.DQL_HEAD_TIP)
+  b.text:SetWordWrap(false); b.text:SetWidth(width - 22)
+  b.foldIcon = b:CreateTexture(nil, "ARTWORK")
+  b.foldIcon:SetSize(18, 18); b.foldIcon:SetPoint("RIGHT", -2, 0) -- (at 14 a tiny red square: shot 74)
+  b:SetScript("OnClick", function()
+    if not b.key then return end
+    if b.early then logOpen.early[b.key] = not logOpen.early[b.key] or nil; ns.Window:Refresh(); return end
+    ns.Window:HidePanels(); ns.DungeonPage:Open(b.key)
+  end)
+  UI.Tooltip(b, function() return b.early and (logOpen.early[b.key] and L.DQL_EARLY_FOLD_TIP or L.DQL_EARLY_OPEN_TIP) or L.DQL_HEAD_TIP end)
   return b
 end
 
--- One part of the log in c (1: First, 2: Start early): its heading, its empty line, its dungeons' headings and rows.
+-- One part of the log in c (1: First, 2: Start early, 3: From earlier chapters): its heading, its empty line, its
+-- dungeons' headings and rows.
 local function newPart(c, width, i)
   local part = { head = UI.SectionHeader(c, width), none = UI.SketchLine(c, width, "EmptyQuests"),
     rows = UI.Pool(function() return ns.DungeonPage.QuestRow(c, width, logOpen) end),
     heads = UI.Pool(function() return logHead(c, width) end) }
-  part.head:SetHelp(i == 1 and L.DQL_FIRST_HELP or L.DQL_EARLY_HELP)
+  part.head:SetHelp(i == 1 and L.DQL_FIRST_HELP or (i == 2 and L.DQL_EARLY_HELP:format(ns.QuestLists.SOON) or L.DQL_PAST_HELP))
   return part
 end
 
+-- Each page ends in a sketch where its list ends early (the style guide; the check of 29 Nov 2026, shots 96 and 97:
+-- both pages two-thirds bare).
+local LOG_ART = { "Quest", "Since" }
 local function buildLog(pf, width)
   pf.log = {}
   for i, side in ipairs({ pf.left, pf.right }) do
@@ -330,46 +355,95 @@ local function buildLog(pf, width)
     if i == 1 then sc:SetPoint("TOPLEFT", 0, -34); sc:SetPoint("BOTTOMRIGHT") else sc:SetAllPoints() end
     pf.log[i] = newPart(sc.child, width, i)
     pf.log[i].scroll = sc
+    pf.log[i].art = UI.PageArt(sc, LOG_ART[i])
   end
+  pf.log.past = newPart(pf.log[2].scroll.child, width, 3)
 end
 
 -- Places part i of the plan (QL:Plan) of who, with its rows, on the stack s. Part 1's heading names its chapter, so
 -- its dungeons' do not.
 local function placePart(s, part, i, plan, who)
   local J = ns.Journey
-  local list = i == 1 and plan.first or plan.early
-  part.head:SetText((i == 1 and L.DQL_FIRST_PART:format(L.CHAPTER_ROMAN:format(J.Roman(plan.n))) or L.DQL_EARLY)
-    .. (#list > 0 and ("  ·  " .. #list) or ""))
+  local list = i == 1 and plan.first or (i == 2 and plan.early or plan.past)
+  -- Its count: the quests open to you, as its dungeons' lines count them (one that opens at a later level is no quest
+  -- to do yet: "For later dungeons · 23" over lines adding up to 13, the check of 29 Nov 2026, 19:18).
+  local open = 0
+  for _, row in ipairs(list) do if not row.at then open = open + 1 end end
+  part.head:SetText((i == 1 and L.DQL_FIRST_PART:format(L.CHAPTER_ROMAN:format(J.Roman(plan.n))) or (i == 2 and L.DQL_EARLY or L.DQL_PAST))
+    .. (open > 0 and ("  ·  " .. open) or ""))
   s:Place(part.head, 29, 6)
   part.none:SetShown(#list == 0)
   if #list == 0 then
-    part.none:SetText(i == 1 and L.DQL_FIRST_NONE or L.DQL_EARLY_NONE)
+    part.none:SetText(i == 1 and L.DQL_FIRST_NONE or L.DQL_EARLY_NONE:format(ns.QuestLists.SOON))
     s:Place(part.none, part.none.h, 8)
   end
-  local n, nh, last = 0, 0, nil
+  -- (Start early: how many quests each dungeon has open to who, for its one line; with none, the lowest level one opens
+  -- at.)
+  local count, at = {}, {}
   for _, row in ipairs(list) do
-    local r = part.rows:Get(n + 1)
-    if not r then break end
+    if row.at then at[row.key] = math.min(at[row.key] or row.at, row.at)
+    else count[row.key] = (count[row.key] or 0) + 1 end
+  end
+  local n, nh, last, first = 0, 0, nil, false
+  for _, row in ipairs(list) do
     -- (The log comes in the journey's order: a dungeon's rows follow each other.)
     if row.key ~= last then
       local hd = part.heads:Get(nh + 1)
       if not hd then break end
-      nh, last = nh + 1, row.key
-      local d = ns.Dungeon(row.key)
-      hd.key = row.key
-      hd.text:SetText((d and d[2] or row.key) .. (i == 1 and "" or "  ·  " .. L.CHAPTER_ROMAN:format(J.Roman(row.n))))
+      nh, last, first = nh + 1, row.key, true
+      local d, early = ns.Dungeon(row.key), i >= 2
+      hd.key, hd.early = row.key, early
+      -- (A heading over its rows goes with them at a list's foot, UI.Whole; folded under Start early it is a line.)
+      hd.wholeHead = not early or logOpen.early[row.key] == true
+      local name = d and d[2] or row.key
+      if early then
+        local k, chap = count[row.key], L.CHAPTER_ROMAN:format(J.Roman(row.n))
+        local DP, lv = ns.DungeonPage, at[row.key]
+        local one, many = L.DQL_EARLY_OPEN_1, L.DQL_EARLY_OPEN_N
+        if i == 3 then one, many = L.DQL_PAST_OPEN_1, L.DQL_PAST_OPEN_N end
+        hd.text:SetText(DP.Join(name, chap, k and (k == 1 and one or many:format(k)) or DP.Locked(L.DQ_OPENS_AT:format(lv))))
+        -- (Cut short in the Overview's narrower panel, "4 quests ope...": the count alone there, #43 of the check of
+        -- 26 Nov 2026; the level alone.)
+        if hd.text:IsTruncated() then
+          hd.text:SetText(DP.Join(name, chap, k and (k == 1 and L.DQ_1_QUEST or L.DQ_N_QUESTS:format(k))
+            or DP.Locked(L.Q_ROW_LEVEL:format(lv))))
+        end
+        hd.open = logOpen.early[row.key] == true -- (the self-test reads it)
+        UI.SetFold(hd.foldIcon, hd.open)
+      else
+        hd.text:SetText(name)
+      end
+      hd.foldIcon:SetShown(early)
       if nh > 1 then s:Skip(4) end
       s:Place(hd, 20, 4)
     end
-    n = n + 1
-    -- (The log's own word last: the Dungeon page has Who is ready for it. The icon is the next step's, so a chain
-    -- under way does not look untouched.)
-    local word = row.what == "run" and L.DQL_RUN or (row.what == "log" and L.DQL_IN_RUN or nil)
-    s:Place(r, ns.DungeonPage.FillQuest(r, row.q, who, false, nil, word), 10)
-    r.icon:SetTexture((ns.QuestLists.STATUS[row.status] or ns.QuestLists.STATUS.no)[1])
+    if not (i >= 2 and not logOpen.early[row.key]) then
+      local r = part.rows:Get(n + 1)
+      if not r then break end
+      n = n + 1
+      -- (The log's own word last: the Dungeon page has Who is ready for it. The icon is the next step's, so a chain
+      -- under way does not look untouched.)
+      local word = row.what == "run" and L.DQL_RUN or (row.what == "log" and L.DQL_IN_RUN)
+        or (row.what == "hand" and L.DQL_HAND) or nil
+      r.key = row.key
+      s:Place(r, ns.DungeonPage.FillQuest(r, row.q, who, false, nil, word, row.at), 10)
+      r.icon:SetTexture((ns.QuestLists.STATUS[row.status] or ns.QuestLists.STATUS.no)[1])
+      -- The dungeon's next quest, its first row (U292: started first, then open to you), with the gold dot; none on one
+      -- that opens later.
+      if first and not row.at then ns.DungeonPage.MarkNext(r.icon, row.status) end
+    end
+    first = false
   end
   part.rows:HideFrom(n + 1)
   part.heads:HideFrom(nh + 1)
+end
+
+-- From earlier chapters, under For later dungeons: only while who has started one of an earlier chapter's dungeon
+-- quests (3 Dec 2026), else nothing of it shows.
+local function placePast(s, part, plan, who)
+  local any = #plan.past > 0
+  part.head:SetShown(any); part.none:Hide()
+  if any then s:Skip(8); placePart(s, part, 3, plan, who) else part.rows:HideFrom(1); part.heads:HideFrom(1) end
 end
 
 local function refreshLog(pf, f, me)
@@ -377,7 +451,9 @@ local function refreshLog(pf, f, me)
   for i, part in ipairs(pf.log) do
     local s = UI.Stack(part.scroll.child)
     placePart(s, part, i, plan, me)
+    if i == 2 then placePast(s, pf.log.past, plan, me) end
     part.scroll:SetContentHeight(s.y + 8)
+    part.art:Fit(s.y)
   end
 end
 
@@ -385,17 +461,45 @@ end
 -- the same log, First above Start early. (Registered once loaded: Window.lua loads after this file; the window is
 -- built at login.)
 ns:On("DB_READY", function() ns.Window:RegisterPanel("dquests", { title = L.TAB_DQUESTS, icon = "dungeons",
-  build = function(p) p.parts = { newPart(p.body, p.width, 1), newPart(p.body, p.width, 2) } end,
+  build = function(p) p.parts = { newPart(p.body, p.width, 1), newPart(p.body, p.width, 2), newPart(p.body, p.width, 3) } end,
   refresh = function(p)
     local ctx = ns.Pages:Context()
-    local plan = ctx.f and ns.QuestLists:Plan(ctx.f, ctx.me) or { n = 1, first = {}, early = {} }
+    local plan = ctx.f and ns.QuestLists:Plan(ctx.f, ctx.me) or { n = 1, first = {}, early = {}, past = {} }
     local s = UI.Stack(p.body)
     s:Skip(6)
     placePart(s, p.parts[1], 1, plan, ctx.me)
     s:Skip(8)
     placePart(s, p.parts[2], 2, plan, ctx.me)
+    placePast(s, p.parts[3], plan, ctx.me)
     p.scroll:SetContentHeight(s.y + 10)
   end }) end)
+
+-- Together: single quests near your level (from 5 under it, where a quest turns grey; to join, up to what you can pick
+-- up; unknown levels too), unless Show all. Chains and quests you are on have no upper limit.
+local function nearChapter(_, x)
+  if not x.level or x.level == 0 then return true end
+  -- (Q.viewLevel: /jtf tour looks as a higher character would, as QuestLists.viewLevel does for attunements.)
+  local lvl = Q.viewLevel or UnitLevel("player") or 0
+  if x.level < lvl - Q.GREY_BELOW then return false end
+  return not x.join or x.level <= lvl + Q.JOIN_BELOW
+end
+
+-- The section an item is in (U264): the first that fits.
+local function section(x) return x.together and 1 or (x.join and 2 or (x.bring and 3 or nil)) end
+
+-- An item the list shows (finished ones aside: History's).
+local function listed(pf, f, x) return section(x) ~= nil and (x.chain or pf.all or x.id == pf.sel or nearChapter(f, x)) end
+
+-- The Together tab's count: the first two sections' as the list shows them, finished ones left out (SPEC §4.6; it
+-- counted the far-off ones Show all brings in too: "Together 27" over "Do together now · 26", the check of 29 Nov 2026,
+-- 19:18).
+local function togetherCount(pf, f, me)
+  local n = 0
+  for _, x in ipairs(Q:Items(f)) do
+    if section(x) ~= 3 and listed(pf, f, x) and not Q.Finished(x, me) then n = n + 1 end
+  end
+  return n
+end
 
 local function build(pf)
   local W = ns.Window
@@ -411,11 +515,7 @@ local function build(pf)
       local f = ns.Fellowship:Current()
       if not f or v ~= "quests" then return nil end
       -- (They could join you is left out: it would count most of your log; U264.)
-      local n = 0
-      for _, x in ipairs(Q:Items(f)) do
-        if (x.together or x.join) and not Q.Finished(x, ns.Me()) then n = n + 1 end
-      end
-      return n
+      return togetherCount(pf, f, ns.Me())
     end)
   pf.tabs:SetPoint("TOPLEFT")
   pf.lscroll = UI.Scroll(pf.left)
@@ -442,8 +542,6 @@ local function build(pf)
     s.head:SetText(L["Q_SECTION_" .. key]); s.head:SetHelp(L["Q_SECTION_" .. key .. "_HELP"])
     pf.secs[i] = s
   end
-  pf.empty = UI.Text(Lc, 12, "ink2")
-  pf.empty:SetText(L.Q_NOTHING)
   -- A zone's heading: its name, and on the right how close it is (You are here, Nearby).
   pf.groupLabels = UI.Pool(function()
     local g = CreateFrame("Frame", nil, Lc)
@@ -456,6 +554,7 @@ local function build(pf)
     g.pin:SetSize(14, 14); g.pin:SetPoint("RIGHT", g.tag, "LEFT", -3, 0)
     g.pin:SetTexture(ns.MARKS.current)
     function g:GetText() return self.text:GetText() end
+    g.wholeHead = true -- (it goes with its rows at a list's foot, UI.Whole)
     return g
   end)
   -- A quest or chain as a short row (U263): its icon, name, level or step, and the faces of who has it.
@@ -515,6 +614,9 @@ local function build(pf)
     o.bar:SetPoint("LEFT", 116, 0)
     o.text = UI.Text(o, 12, "ink", "body", "RIGHT")
     o.text:SetPoint("RIGHT")
+    -- Each objective's count (U370), in the bar's place, where their addon sends it.
+    o.each = UI.WrapText(o, 12, "ink", width - 116, "body")
+    o.each:SetPoint("TOPLEFT", 116, -4)
     return o
   end)
   -- A chain: the step track (U264), each step a ring joined to the next by the book's bar (U262), the faces at its
@@ -543,16 +645,6 @@ local function build(pf)
   buildLog(pf, width)
 end
 
--- Together: single quests near your level (from 5 under it, where a quest turns grey; to join, up to what you can pick
--- up; unknown levels too), unless Show all. Chains and quests you are on have no upper limit.
-local function nearChapter(_, x)
-  if not x.level or x.level == 0 then return true end
-  -- (Q.viewLevel: /jtf tour looks as a higher character would, as QuestLists.viewLevel does for attunements.)
-  local lvl = Q.viewLevel or UnitLevel("player") or 0
-  if x.level < lvl - Q.GREY_BELOW then return false end
-  return not x.join or x.level <= lvl + Q.JOIN_BELOW
-end
-
 -- A row's right-hand words: "Step 2 of 5" (a chain you are on), "5 steps", "Level 8", "Finished".
 local function rowInfo(x, me)
   if Q.Finished(x, me) then return L.Q_ROW_DONE end
@@ -563,9 +655,6 @@ local function rowInfo(x, me)
   return (x.level or 0) > 0 and L.Q_ROW_LEVEL:format(x.level) or ""
 end
 
--- The section an item is in (U264): the first that fits.
-local function section(x) return x.together and 1 or (x.join and 2 or (x.bring and 3 or nil)) end
-
 -- The left page: the three sections by zone, Show all, History, the Questie note. Returns the items shown and how many
 -- are finished (History's count).
 local function refreshList(pf, f, me)
@@ -574,7 +663,7 @@ local function refreshList(pf, f, me)
     if section(x) then
       local fin = Q.Finished(x, me)
       local sel = x.id == pf.sel -- (Open in the book's quest shows, grey or finished too)
-      if x.chain or pf.all or sel or nearChapter(f, x) then
+      if listed(pf, f, x) then
         if fin then done = done + 1 end
         if pf.history or not fin or sel then items[#items + 1] = x end
       elseif pf.history or not fin then
@@ -587,8 +676,6 @@ local function refreshList(pf, f, me)
   local RANK = { here = 0, near = 1 }
   local nRows, nLabels = 0, 0
   pf.zoneOrder = {}
-  pf.empty:SetShown(#items == 0)
-  if #items == 0 then s:Place(pf.empty, 16, 10) end
   for i, sec in ipairs(pf.secs) do
     local groups, byZone, count = {}, {}, 0
     for _, x in ipairs(items) do
@@ -652,13 +739,13 @@ local function refreshList(pf, f, me)
   local toggle = hidden > 0 or pf.all
   pf.showAll:SetShown(toggle)
   if toggle then
-    pf.showAll:SetLabel(pf.all and L.Q_SHOW_NEAR or L.Q_SHOW_ALL:format(hidden))
+    pf.showAll:SetLabel(UI.FoldLabel(pf.all and L.Q_SHOW_NEAR or L.Q_SHOW_ALL:format(hidden), pf.all))
     s:Place(pf.showAll, 20, 4)
   end
   -- What you have finished: History / Hide history (U188), only while there is some.
   pf.showDone:SetShown(done > 0)
   if done > 0 then
-    pf.showDone:SetLabel(pf.history and L.Q_HIDE_DONE or L.Q_SHOW_DONE:format(done))
+    pf.showDone:SetLabel(UI.FoldLabel(pf.history and L.Q_HIDE_DONE or L.Q_SHOW_DONE:format(done), pf.history))
     s:Place(pf.showDone, 20, 4)
   end
   -- (No note while Questie runs, U195.)
@@ -680,6 +767,9 @@ end
 local STEP_GAP = 8
 local function placeSteps(pf, r, f, x, d, width)
   local light = Theme:Current().light
+  local names = {}
+  for i, st in ipairs(d.steps) do names[i] = st.title end
+  names = ns.DungeonPage.Parts(names) -- (two steps of one name told apart)
   for i, st in ipairs(d.steps) do
     local p = pf.steps:Get(i)
     if not p then break end
@@ -695,7 +785,7 @@ local function placeSteps(pf, r, f, x, d, width)
     p.listen:SetShown(st.id ~= nil)
     p.listen:ClearAllPoints(); p.listen:SetPoint("TOPRIGHT", -room, 0)
     p.title:SetWidth(width - 32 - room - (st.id and 28 or 0))
-    p.title:SetText(st.title)
+    p.title:SetText(names[i])
     local h = math.max(24, p.title:GetStringHeight() + 6)
     p:SetHeight(h)
     p.link:SetShown(i < #d.steps)
@@ -761,6 +851,13 @@ local function refresh(pf, ctx)
     -- (A chain may have no zone: no "·" in front of its type then.)
     pf.head:Set(d.title, ((d.line or "") ~= "" and (d.line .. "  ·  ") or "") .. d.type)
     r:Place(pf.head, pf.head:GetHeight(), 2)
+    -- The map (U267) first, under the name: in sight with a click on a quest, no scrolling (the owner, 29 Nov 2026:
+    -- "Make it default that show on map is visible just by pressing a quest"). None where the game has no art for the
+    -- zone.
+    local plan = Q:MapPlan(pick)
+    mapH = plan and pf.map:Fill({ map = plan.map, title = pick.name, marks = plan.marks, who = plan.who,
+      target = plan.target }) or 0
+    if mapH > 0 then r:Skip(6); r:Place(pf.map, mapH, 10) else pf.map:Hide() end
     -- The answer.
     for i, text in ipairs(d.tips) do
       local t = pf.tips:Get(i)
@@ -790,11 +887,6 @@ local function refresh(pf, ctx)
       pf.shareWhy:SetText(share == "group" and L.SHARE_WHY_GROUP or L.SHARE_WHY_NO)
       r:Place(pf.shareWhy, pf.shareWhy:GetStringHeight(), 2)
     end
-    -- The map (U267): none where the game has no art for the zone.
-    local plan = Q:MapPlan(pick)
-    mapH = plan and pf.map:Fill({ map = plan.map, title = pick.name, marks = plan.marks, who = plan.who,
-      target = plan.target }) or 0
-    if mapH > 0 then r:Skip(10); r:Place(pf.map, mapH, 4) else pf.map:Hide() end
     -- Where everyone stands.
     r:Skip(10)
     if d.chain then
@@ -808,10 +900,19 @@ local function refresh(pf, ctx)
         row.name:SetText(o.name == me and L.YOU_LABEL or ns.Short(o.name))
         row.name:SetTextColor(inkFor(f, o.name))
         local goal = o.goal or 0
-        row.bar:Set(width - 116 - 60, goal > 0 and o.have / goal or 0, goal > 0 and o.have >= goal,
-          goal > 0 and goal <= UI.BAR_PIPS_MAX and goal or nil)
-        row.text:SetText(goal > 0 and (o.have .. " / " .. goal) or "")
-        r:Place(row, 22, 4)
+        local each = Q.ObjectivesText(o.each)
+        row.bar:SetShown(each == nil); row.text:SetShown(each == nil); row.each:SetShown(each ~= nil)
+        local h = 22
+        if each then
+          row.each:SetText(each)
+          h = math.max(22, row.each:GetStringHeight() + 6)
+        else
+          row.bar:Set(width - 116 - 60, goal > 0 and o.have / goal or 0, goal > 0 and o.have >= goal,
+            goal > 0 and goal <= UI.BAR_PIPS_MAX and goal or nil)
+          row.text:SetText(goal > 0 and (o.have .. " / " .. goal) or "")
+        end
+        row:SetHeight(h)
+        r:Place(row, h, 4)
       end
       pf.stands:HideFrom(#d.rows + 1)
     end

@@ -272,10 +272,10 @@ function Cf:Items(c)
   return out
 end
 
--- The report to copy: plain lines, the same in every language the addon may get.
+-- The report to copy: plain lines for the developer, so not in Locales.
 function Cf:Report(c)
   local lines = {
-    ("Journey Together Forever %s (%s)"):format(tostring(c.ver or "?"), tostring(c.game or "?")),
+    ("Journey Together Forever %s (%s)"):format(ns.VersionText(c.ver), tostring(c.game or "?")),
     ("Found: %s"):format(date("%Y-%m-%d %H:%M", c.t)),
     ("Kind: %s%s"):format(c.kind, c.with and (", with " .. ns.Short(c.with)) or ""),
     ("Fellowship: %s, version %s"):format(tostring(c.name or "?"), tostring(c.v or "?")),
