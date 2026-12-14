@@ -22,6 +22,7 @@ Data\Dungeons.lua
 Data\Encounters.lua
 Data\Camp.lua
 Data\LoreQuiz.lua
+Locales\zhTW_LoreQuiz.lua
 Data\Presets.lua
 Data\DungeonQuests.lua
 Data\QuestLists.lua

@@ -11,7 +11,8 @@
       "Fellowship/Conflicts.lua",
       "Locales/zhTW_Names.lua",
       "UI/Pages/Quests.lua",
-      "Fellowship/QuestLists.lua"
+      "Fellowship/QuestLists.lua",
+      "Locales/zhTW_LoreQuiz.lua"
     ]
   }
 }
