@@ -124,7 +124,7 @@ function Cf:Compare(sender, f, d)
   local key = table.concat({ f.v, tostring(d.ph), tostring(d.dp), tostring(d.fs), mine.ph, mine.dp, mine.fs }, ":")
   if not self.compared:Take(sender, key) then return end
   -- (Two changes crossing settle themselves: looked at again a few seconds later, with the same version.)
-  C_Timer.After(ns.Sync.GRACE, function()
+  ns.After(ns.Sync.GRACE, function()
     local g = F:Get(f.id)
     if not g or not g.members[sender] or g.v ~= tonumber(d.v) or ns.Sync:Digest(g) ~= d.h then return end
     local now = self:Prints(g)
@@ -181,7 +181,7 @@ function Cf:Check(f)
   -- The Leader's addon passes such a Ring on (op "ringpass"), once this change is done.
   if self:LeftRing(f) and f.leader == ns.Me() and not self.passing then
     self.passing = true
-    C_Timer.After(1, function()
+    ns.After(1, function()
       Cf.passing = nil
       local g = F:Current()
       local who = Cf:LeftRing(g)

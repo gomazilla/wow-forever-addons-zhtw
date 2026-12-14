@@ -61,6 +61,7 @@ local function levelOf(f, name)
   local h = Hr:Get(f, name)
   return h and tonumber(h.level) or 0
 end
+QL.LevelOf = levelOf
 
 function QL:CanStart(f, a, name)
   if levelOf(f, name) >= (a.level or 1) then return true end
@@ -148,6 +149,16 @@ end
 -- for every Adventurer (the owner, 9 Nov 2026: one source, never learned from play). nil for a quest on no list.
 function QL:Start(id) return ns.QUEST_STARTS[id] end
 
+-- Where a quest starts, also where it is only a step of a dungeon quest's chain (an attunement's steps: Onyxia's Lair's
+-- Dragonkin Menace is a step before Blackrock Depths' quests). {} when the data does not know.
+function QL:StepStart(id)
+  if not self.steps then
+    self.steps = {}
+    for _, st in pairs(ns.QUEST_STARTS) do for _, s in ipairs(st.after or {}) do self.steps[s[1]] = self.steps[s[1]] or s end end
+  end
+  return ns.QUEST_STARTS[id] or self.steps[id] or {}
+end
+
 -- A quest the game does not give h's race (Data/DungeonQuests.lua noRace: Undead cannot take Compendium of the Fallen):
 -- nothing for h to do, so it counts as done and h's lists leave it out. A race not known (an older addon) leaves it in.
 local function closed(h, id)
@@ -185,8 +196,12 @@ end
 -- (accept: Rig Wars).
 local function stepReady(s, status) return status == "done" or ((s.run or s.accept) and status == "log") or false end
 -- The group a quest belongs to: earlier when its chain has steps to do before the run (also when the quest itself
--- starts inside, as The Truth Comes Crashing Down does), else inside or pick by where it starts.
-local function groupOf(st) return leadIn(st) > 0 and "earlier" or (st.inside and "inside" or "pick") end
+-- starts inside, as The Truth Comes Crashing Down does), else inside or pick by where it starts (or where its chain does).
+local function groupOf(st)
+  if leadIn(st) > 0 then return "earlier" end
+  local first = st.after and st.after[1]
+  return (st.inside or (first and first.inside)) and "inside" or "pick" -- a chain that begins inside the dungeon (Prehistoric Prism: the Titan Relic) is done inside
+end
 QL.GroupOf = groupOf
 -- A chain as one key: quests after exactly the same chain (U171: the Deadmines' Red Silk Bandanas and The Defias
 -- Brotherhood) are one chain to start, each its own row (the owner, 12 Nov 2026). The whole chain, not only its steps
@@ -954,6 +969,95 @@ function QL:Remind(level)
 end
 -- (At a level-up only, from QL:OnLevelUp: at login a character long past those levels would get a toast for each.)
 
+---------------------------------------------------------------------------
+-- Attunements on their page and in the tracker (U374, the owner's grilling of 6 Dec 2026)
+---------------------------------------------------------------------------
+-- An attunement or key as a Dungeon page row, like a chain's (questRow), with who's status: { id ("att:" .. key),
+-- name, att, start, status ("done", "log" once started, "no"), steps = { { id, name, start, status, complete } } }.
+-- A key that drops has no steps: its row says it drops inside.
+function QL:AttuneRow(f, a, who)
+  local h, p = Hr:Get(f, who) or {}, self:Progress(f, a, who)
+  local x = { id = "att:" .. a.key, name = a.name, att = a, steps = {},
+    start = #a.steps == 0 and { inside = true, obj = L.ATT_DROP_OBJ } or {},
+    status = p.done and "done" or ((p.n > 0 or p.at) and "log") or "no" }
+  for i, st in ipairs(a.steps) do
+    local id = st[1][1]
+    for _, qid in ipairs(st[1]) do if statusOf(h, qid) ~= "no" then id = qid end end -- (the one done or in the log)
+    x.steps[i] = { id = id, name = ns.Quests.Name(id, st[2]), start = self:StepStart(id), complete = complete(h, id),
+      status = (p.done or p.steps[i]) and "done" or (p.at == i and "log") or statusOf(h, id) }
+  end
+  return x
+end
+
+-- The attunements and keys of a place (QL.PlaceOf: the raid, the dungeon a key opens or drops in), as rows for who,
+-- whether they can start them yet or not: first on its page's Quests tab.
+function QL:AttuneRows(f, key, who)
+  local out, base = {}, ns.BaseKey(key)
+  for _, a in ipairs(self:Attunements(f)) do
+    if QL.PlaceOf(a) == base then
+      local x = self:AttuneRow(f, a, who)
+      -- others: the other Adventurers who have started it (here only: the tracker would throw them away).
+      x.others = {}
+      for _, n in ipairs(F:Members(f)) do
+        if n ~= who and not ns.Challenges:Fallen(f, n) then
+          local o = self:Progress(f, a, n)
+          if not o.done and (o.n > 0 or o.at) then x.others[#x.others + 1] = n end
+        end
+      end
+      out[#out + 1] = x
+    end
+  end
+  return out
+end
+
+-- who's attunements and keys to work on, on the tracker by itself ("Both"): those they can start and have not
+-- finished, with steps (a key that drops has nothing to do but the run). { { a, k (the next step), step (AttuneRow's),
+-- place, id (the row's), tracked } }, the tracked one (Track, ns.char.trackAtt) first; finished, it is not listed.
+function QL:AttuneNext(f, who)
+  local me, out = who or ns.Me(), {}
+  local pinned = ns.char and ns.char.trackAtt
+  for _, a in ipairs(self:Attunements(f, me)) do
+    local row = #a.steps > 0 and self:AttuneRow(f, a, me)
+    local k
+    for i, s in ipairs(row and row.status ~= "done" and row.steps or {}) do if not k and s.status ~= "done" then k = i end end
+    if k then
+      local e = { a = a, k = k, step = row.steps[k], place = QL.PlaceOf(a), id = row.id, tracked = a.key == pinned }
+      table.insert(out, e.tracked and 1 or #out + 1, e)
+    end
+  end
+  return out
+end
+
+-- Track's label for who's attunement or key a, or nil where it has none: one finished, a key that drops (no steps),
+-- another Adventurer's (their quests on a Dungeon page), or while watching another character (the tracker is yours).
+function QL:TrackLabel(f, a, who)
+  if not a or #a.steps == 0 or who ~= ns.Me() or (ns.Watch and ns.Watch.rendering) or self:Progress(f, a, who).done then
+    return nil
+  end
+  return ns.char.trackAtt == a.key and L.ATT_STOP_TRACK or L.ATT_TRACK
+end
+
+-- Track / Stop tracking (§4.6): one attunement pinned at a time, kept per character.
+function QL:Track(key)
+  ns.char.trackAtt = ns.char.trackAtt ~= key and key or nil
+  ns.Tracker:Refresh(); ns.Window:Refresh() -- (the book only where it is shown)
+end
+
+-- who's raid quests under way (U374): each in their log, as a dungeon quest under way; rows as the log's, with key.
+function QL:RaidLog(f, who)
+  local me, out = who or ns.Me(), {}
+  for _, r in ipairs(ns.RAIDS) do
+    local g = self:Groups(f, r[1], me)
+    for _, list in ipairs(g and { g.earlier, g.pick, g.inside } or {}) do
+      for _, q in ipairs(list) do
+        local row = q.status == "log" and logRow(q, 0, math.huge)
+        if row then row.key = r[1]; out[#out + 1] = row end
+      end
+    end
+  end
+  return out
+end
+
 -- Is this quest on a dungeon's list? (Quests.lua: a dungeon's quest is done in the run, U110.)
 function QL:IsDungeonQuest(id)
   if not self.dungeonIDs then
@@ -968,18 +1072,27 @@ end
 -- (the Dire Maul key: Dire Maul East, not the Deadmines), or its own key. A place without a picture keeps the icon.
 function QL.PlaceOf(a) return a.raid or a.from or a.key end
 
--- A level up that opens an attunement: a toast with where to see it (Quests → Attunements). In a fellowship or not.
+-- Where an attunement's toast opens the book: a raid's at that raid on the Raids page (U373), a key's at Quests; a
+-- raid's at Quests too while Raids is not in the sidebar (before its date): the window would show the Overview.
+function QL.AttunePage(a)
+  if a.kind == "raid" and ns.Pages:InNav("raids", ns.Pages:Context()) then return "raids#" .. QL.PlaceOf(a) end
+  return "quests"
+end
+
+-- A level up that opens an attunement: a toast with where to see it (QL.AttunePage). In a fellowship or not.
 function QL:OnLevelUp(newLevel)
   newLevel = tonumber(newLevel)
   if not newLevel then return end
   local s = SIDE[UnitFactionGroup("player") or ""]
   for _, a in ipairs(self:NewlyAvailable(s, newLevel - 1, newLevel)) do
-    ns:Toast("attune", L.TOAST_ATTUNE_TITLE:format(a.name), a.kind == "raid" and L.TOAST_ATTUNE_RAID or L.TOAST_ATTUNE_KEY, "quests",
+    local page = QL.AttunePage(a)
+    ns:Toast("attune", L.TOAST_ATTUNE_TITLE:format(a.name), a.kind ~= "raid" and L.TOAST_ATTUNE_KEY
+      or page == "quests" and L.TOAST_ATTUNE_RAID_QUESTS or L.TOAST_ATTUNE_RAID, page,
       { dungeon = QL.PlaceOf(a), map = self:AttuneMap(a) })
   end
   self:Remind(newLevel)
 end
-ns:RegisterEvent("PLAYER_LEVEL_UP", function(_, level) C_Timer.After(ns.LEVEL_UP.attune, function() QL:OnLevelUp(level) end) end)
+ns:RegisterEvent("PLAYER_LEVEL_UP", function(_, level) ns.After(ns.LEVEL_UP.attune, function() QL:OnLevelUp(level) end) end)
 
 -- A key picked up or used: share it with the quest log (sent only when something changed).
 ns:RegisterEvent("BAG_UPDATE_DELAYED", function() if F:Current() then ns.Quests:Soon() end end)

@@ -2,7 +2,7 @@
 ## Title: |cffe2b857Journey Together|r Forever
 ## Notes: Level together with your fellowship, chapter by chapter.
 ## Author: Vaderstrom
-## Version: v3.1.0
+## Version: v3.2.1
 ## SavedVariables: JourneyTogetherForeverDB, JTFzhTWNames
 ## OptionalDeps: Questie
 ## SavedVariablesPerCharacter: JourneyTogetherForeverCharDB

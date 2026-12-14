@@ -129,6 +129,9 @@ local function buildAttune(pf, width)
     return p
   end)
   pf.aDrop = UI.WrapText(R, 13, "ink", width, "book")
+  -- Track (U374): pins the chosen attunement's next step first on the tracker; again: Stop tracking.
+  pf.aTrack = UI.TextButton(R, L.ATT_TRACK, function() if pf.aTracking then ns.QuestLists:Track(pf.aTracking) end end, "primary", 12)
+  UI.Tooltip(pf.aTrack, L.ATT_TRACK_TIP)
   pf.aOpen = UI.TextButton(R, L.OPEN_ATTUNE, function() ns.QuestLists:OpenAttune() end, "plain")
   -- With none open yet: what opens when (every attunement and key for this side, by start level).
   pf.aSoon = UI.Pool(function()
@@ -298,6 +301,13 @@ local function refreshAttune(pf, f, me)
   end
   pf.aSteps:HideFrom(nSteps + 1)
   r:Skip(8)
+  local track = QL:TrackLabel(f, a, me)
+  pf.aTracking = track and a.key or nil
+  pf.aTrack:SetShown(track ~= nil)
+  if track then
+    pf.aTrack:SetLabel(track)
+    r:Place(pf.aTrack, pf.aTrack:GetHeight(), 8)
+  end
   pf.aOpen:SetShown(QL:AttuneCommand() ~= nil)
   if pf.aOpen:IsShown() then r:Place(pf.aOpen, 24, 4) end
   pf.arscroll:SetContentHeight(r.y + 8)
@@ -563,6 +573,9 @@ local function build(pf)
     r:SetSize(width, ROW_H)
     r.sel = r:CreateTexture(nil, "BACKGROUND", nil, 1)
     r.sel:SetAllPoints(); r.sel:SetColorTexture(0.72, 0.53, 0.18, 0.22)
+    -- The open quest marked (U343): a gold bar at its left besides the tint.
+    r.selBar = UI.Solid(r, "ARTWORK", "gold", 1)
+    r.selBar:SetWidth(3); r.selBar:SetPoint("TOPLEFT"); r.selBar:SetPoint("BOTTOMLEFT")
     local hl = r:CreateTexture(nil, "HIGHLIGHT")
     hl:SetAllPoints(); hl:SetColorTexture(1, 0.9, 0.6, 0.12)
     r.icon = UI.Round(r, "ARTWORK", 18)
@@ -574,7 +587,7 @@ local function build(pf)
     r.name = UI.Text(r, 13, "ink", "title")
     r.name:SetPoint("LEFT", 28, 0); r.name:SetPoint("RIGHT", r.info, "LEFT", -6, 0)
     r.name:SetWordWrap(false)
-    function r:SetSelected(on) self.sel:SetShown(on) end
+    function r:SetSelected(on) self.sel:SetShown(on); self.selBar:SetShown(on) end
     r:SetScript("OnClick", function() pf.sel = r.id; W:Refresh() end)
     return r
   end)
@@ -604,6 +617,67 @@ local function build(pf)
   UI.Tooltip(pf.listen, L.LISTEN_TIP)
   pf.shareWhy = UI.WrapText(R, 12, "ink2", width)
   pf.map = ns.BookMap.New(R, width)
+  -- U343: where to pick it up (or hand it in) under the name, Set waypoint always at its right; two tabs under the map.
+  pf.pickLine = CreateFrame("Frame", nil, R)
+  pf.pickLine:SetWidth(width)
+  pf.pickLine.mark = CreateFrame("Frame", nil, pf.pickLine)
+  pf.pickLine.mark:SetSize(20, 20); pf.pickLine.mark:SetPoint("TOPLEFT", 0, 1)
+  pf.pickLine.cross = ns.MapMark.Cross(pf.pickLine.mark, 20)
+  pf.pickLine.cross:SetColor(1, 0.85, 0.35)
+  pf.pickLine.way = UI.TextButton(pf.pickLine, L.MAP_WAYPOINT, function()
+    if pf.target then ns.QuestLists:Waypoint(pf.target.st, pf.target.map) end
+  end, "plain", 12)
+  pf.pickLine.way:SetPoint("TOPRIGHT", 0, 2)
+  UI.Tooltip(pf.pickLine.way, function() return not pf.target and L.MAP_WAYPOINT_NONE or nil end)
+  pf.pickLine.text = UI.WrapText(pf.pickLine, 13, "accentText", width - 24 - pf.pickLine.way:GetWidth() - 8, "title")
+  pf.pickLine.text:SetPoint("TOPLEFT", 24, -2)
+  pf.qtab = "together"
+  pf.qtabs = UI.Tabs(R, { { L.Q_TAB_TOGETHER, "together", "quests" }, { L.Q_TAB_QUEST, "quest", "bn_quest" } },
+    function() return pf.qtab end, function(v) pf.qtab = v; W:Refresh() end, width)
+  -- The quest tab: Objectives, Description, Rewards, as the game's quest log shows them.
+  pf.objHead = UI.SectionHeader(R, width)
+  pf.objHead:SetText(L.Q_OBJECTIVES)
+  pf.summary = UI.WrapText(R, 13, "ink", width, "book")
+  pf.objs = UI.Pool(function()
+    local o = CreateFrame("Frame", nil, R)
+    o:SetWidth(width)
+    o.check = UI.Check(o, 14)
+    o.check:SetTexture(ns.MARKS.done)
+    o.check:SetPoint("TOPLEFT", 0, -1)
+    o.text = UI.WrapText(o, 13, "ink", width - 20, "book")
+    o.text:SetPoint("TOPLEFT", 20, 0)
+    return o
+  end)
+  pf.storyHead = UI.SectionHeader(R, width)
+  pf.storyHead:SetText(L.Q_DESCRIPTION)
+  pf.story = UI.WrapText(R, 13, "ink", width, "book")
+  pf.rwHead = UI.SectionHeader(R, width)
+  pf.rwHead:SetText(L.Q_REWARDS)
+  pf.rwChoose = UI.WrapText(R, 13, "ink2", width, "body")
+  pf.rwAlso = UI.WrapText(R, 13, "ink2", width, "body")
+  pf.rwLine = UI.WrapText(R, 13, "ink", width, "book")
+  pf.textNone = UI.WrapText(R, 12, "ink2", width, "book")
+  local IW = math.floor((width - 6) / 2)
+  pf.rwItems = UI.Pool(function()
+    local b = CreateFrame("Button", nil, R)
+    b:SetSize(IW, 44)
+    b.edge = UI.Box(b, 1, nil, nil, "line", 0.9)
+    b.edge:SetAllPoints(); b.edge:EnableMouse(false)
+    b.icon = b:CreateTexture(nil, "ARTWORK")
+    b.icon:SetSize(36, 36); b.icon:SetPoint("LEFT", 4, 0)
+    b.n = UI.Text(b, 12, "white", "title", "RIGHT")
+    b.n:SetFont(b.n:GetFont(), 12, "OUTLINE")
+    b.n:SetPoint("BOTTOMRIGHT", b.icon, "BOTTOMRIGHT", -1, 2)
+    b.name = UI.WrapText(b, 13, "ink", IW - 50, "body")
+    b.name:SetPoint("LEFT", 46, 0)
+    -- The game's own item tooltip.
+    b:SetScript("OnEnter", function(self)
+      if not self.id then return end
+      GameTooltip:SetOwner(self, "ANCHOR_RIGHT"); GameTooltip:SetItemByID(self.id); GameTooltip:Show()
+    end)
+    b:SetScript("OnLeave", function() GameTooltip:Hide() end)
+    return b
+  end)
   -- A single quest: where everyone stands, you first: name, the quest's bar, "3 / 8".
   pf.stands = UI.Pool(function()
     local o = CreateFrame("Frame", nil, R)
@@ -812,6 +886,83 @@ local function placeButtons(pf, r, buttons, width)
   r.y = rowY + 32
 end
 
+-- The quest tab (U343, U345) on the stack r: the objectives, the story, the rewards; t = Q:Text, or nil to hide it.
+local function money(n)
+  local coin = C_CurrencyInfo and C_CurrencyInfo.GetCoinTextureString or GetCoinTextureString
+  return coin and coin(n) or tostring(n)
+end
+local function big(n) return BreakUpLargeNumbers and BreakUpLargeNumbers(n) or tostring(n) end
+local function placeText(pf, r, t, width)
+  local parts = { pf.objHead, pf.summary, pf.storyHead, pf.story, pf.rwHead, pf.rwChoose, pf.rwAlso, pf.rwLine, pf.textNone }
+  for _, w in ipairs(parts) do w:Hide() end
+  local nObj, nItem = 0, 0
+  if t then
+    local function text(w, s, gap)
+      w:SetText(s)
+      r:Place(w, w:GetStringHeight(), gap or 6)
+    end
+    if t.summary or #t.objectives > 0 then
+      r:Place(pf.objHead, 29, 6)
+      if t.summary then text(pf.summary, t.summary, 8) end
+      for i, o in ipairs(t.objectives) do
+        local w = pf.objs:Get(i)
+        if not w then break end
+        nObj = i
+        w.check:SetShown(o.done == true)
+        w.text:SetText(o.text)
+        local h = math.max(16, w.text:GetStringHeight() + 2)
+        w:SetHeight(h)
+        r:Place(w, h, 3)
+      end
+      r:Skip(8)
+    end
+    if t.story then
+      r:Place(pf.storyHead, 29, 6)
+      text(pf.story, t.story, 12)
+    end
+    -- Rewards: a choice first ("Choose one of these:"), then what comes with it; XP, money and reputation on one line.
+    local extra = {}
+    if t.xp then extra[#extra + 1] = L.Q_RW_XP:format(big(t.xp)) end
+    if t.money then extra[#extra + 1] = money(t.money) end
+    for _, rp in ipairs(t.rep) do extra[#extra + 1] = L.Q_RW_REP:format(rp.name, rp.n) end
+    if #t.choose + #t.items + #extra > 0 then
+      r:Place(pf.rwHead, 29, 6)
+      local IW = math.floor((width - 6) / 2)
+      local function grid(list)
+        for j, it in ipairs(list) do
+          local b = pf.rwItems:Get(nItem + 1)
+          if not b then break end
+          nItem = nItem + 1
+          b.id = it.id
+          b.icon:SetTexture(it.icon or 134400) -- (the game's question mark while the icon is not known)
+          b.n:SetText(it.n and it.n > 1 and tostring(it.n) or "")
+          local hex = ns.DungeonPage.QUALITY[it.q or 0]
+          b.name:SetText(hex and ("|cff%s%s|r"):format(hex, it.name) or it.name)
+          local col = (j - 1) % 2
+          b:ClearAllPoints(); b:SetPoint("TOPLEFT", pf.rscroll.child, "TOPLEFT", col * (IW + 6), -r.y)
+          b:Show()
+          if col == 1 or j == #list then r:Skip(44 + 6) end
+        end
+      end
+      if #t.choose > 0 then
+        text(pf.rwChoose, L.Q_RW_CHOOSE, 6)
+        grid(t.choose)
+      end
+      if #t.items > 0 then
+        text(pf.rwAlso, #t.choose > 0 and L.Q_RW_ALSO or L.Q_RW_GET, 6)
+        grid(t.items)
+      end
+      if #extra > 0 then
+        if #t.items == 0 and #t.choose > 0 then text(pf.rwAlso, L.Q_RW_ALSO, 4) end
+        text(pf.rwLine, table.concat(extra, "  ·  "), 8)
+      end
+    end
+    if not t.inLog then text(pf.textNone, L.Q_TEXT_NONE, 6) end
+  end
+  pf.objs:HideFrom(nObj + 1)
+  pf.rwItems:HideFrom(nItem + 1)
+end
+
 local function refresh(pf, ctx)
   local f = ctx.f
   if not f then return end
@@ -833,31 +984,56 @@ local function refresh(pf, ctx)
   pick = pick or items[1]
   pf.item = pick
   for _, row in ipairs(pf.rows.items) do row:SetSelected(pick ~= nil and row.id == pick.id) end
+  -- The open quest in view in the list (U343): opened from elsewhere, its row may lie below the fold.
+  if pick and pf.shownSel ~= pick.id then
+    for _, row in ipairs(pf.rows.items) do
+      if row:IsShown() and row.id == pick.id then
+        local _, _, _, _, y = row:GetPoint(1)
+        if y and pf.lscroll:Reveal(-y, ROW_H) then pf.shownSel = pick.id end
+      end
+    end
+  end
 
   local r = UI.Stack(pf.rscroll.child)
   local show = pick ~= nil
   pf.none:SetShown(not show); pf.head:SetShown(show)
   local nTips, mapH = 0, 0
+  local together, quest, d = false, false, nil
   if not show then
-    pf.ask:Hide(); pf.inviteQ:Hide(); pf.share:Hide(); pf.shareWhy:Hide(); pf.listen:Hide(); pf.map:Hide()
-    pf.stands:HideFrom(1); pf.steps:HideFrom(1)
+    pf.pickLine:Hide(); pf.qtabs:Hide(); pf.map:Hide()
     r:Skip(60)
     -- All of it near your level finished, under History; one far from your level waits under Show all.
     local fin = done > 0
     r:Place(pf.none, pf.none:Set(ns.ICONS.bn_quest, fin and L.Q_ALL_DONE or L.Q_NONE,
       fin and L.Q_ALL_DONE_TEXT or L.Q_EMPTY_TEXT, nil, nil, "EmptyQuests"), 4)
   else
-    local d = Q:Detail(pick)
+    d = Q:Detail(pick)
     -- (A chain may have no zone: no "·" in front of its type then.)
     pf.head:Set(d.title, ((d.line or "") ~= "" and (d.line .. "  ·  ") or "") .. d.type)
     r:Place(pf.head, pf.head:GetHeight(), 2)
-    -- The map (U267) first, under the name: in sight with a click on a quest, no scrolling (the owner, 29 Nov 2026:
-    -- "Make it default that show on map is visible just by pressing a quest"). None where the game has no art for the
-    -- zone.
+    -- Where to pick it up first, in gold under the name, Set waypoint at its right (U343: "Most important is to easily
+    -- see where to pick up the quest").
     local plan = Q:MapPlan(pick)
+    pf.target = plan and plan.target
+    pf.pickLine.text:SetText(Q:PickUpLine(pick, plan))
+    pf.pickLine.way:SetEnabled(pf.target ~= nil)
+    local ph = math.max(22, pf.pickLine.text:GetStringHeight() + 4)
+    pf.pickLine:SetHeight(ph)
+    r:Skip(4); r:Place(pf.pickLine, ph, 6)
+    -- The map (U267), half as tall (U343: the tabs' first lines in sight), a map every time (U344).
     mapH = plan and pf.map:Fill({ map = plan.map, title = pick.name, marks = plan.marks, who = plan.who,
-      target = plan.target }) or 0
-    if mapH > 0 then r:Skip(6); r:Place(pf.map, mapH, 10) else pf.map:Hide() end
+      target = plan.target, half = true, noWaypoint = true, note = plan.note }) or 0
+    if mapH > 0 then r:Place(pf.map, mapH, 8) else pf.map:Hide() end
+    -- Two tabs: Together opens when another Adventurer is on it or could join, The quest when nobody else is.
+    if pf.qtabFor ~= pick.id then
+      pf.qtabFor = pick.id
+      pf.qtab = (#pick.others > 0 or #(pick.joiners or {}) > 0) and "together" or "quest"
+    end
+    pf.qtabs:Refresh()
+    r:Place(pf.qtabs, pf.qtabs:GetHeight(), 10)
+    together, quest = pf.qtab == "together", pf.qtab == "quest"
+  end
+  if together then
     -- The answer.
     for i, text in ipairs(d.tips) do
       local t = pf.tips:Get(i)
@@ -916,7 +1092,11 @@ local function refresh(pf, ctx)
       end
       pf.stands:HideFrom(#d.rows + 1)
     end
+  else
+    pf.ask:Hide(); pf.inviteQ:Hide(); pf.share:Hide(); pf.shareWhy:Hide(); pf.listen:Hide()
+    pf.stands:HideFrom(1); pf.steps:HideFrom(1)
   end
+  placeText(pf, r, quest and Q:Text(pick) or nil, width)
   pf.tips:HideFrom(nTips + 1)
   pf.rscroll:SetContentHeight(r.y + 8)
   -- The page's drawing at the foot only where no map shows (U267; the empty state has its own sketch).

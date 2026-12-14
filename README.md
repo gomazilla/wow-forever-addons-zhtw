@@ -4,7 +4,7 @@
 
 | 插件 | 版本 | 下載 |
 |---|---|---|
-| Journey Together Forever（繁中化） | v3.1.0 | [下載 zip](../../releases/tag/JourneyTogetherForever-v3.1.0-zhtw) |
+| Journey Together Forever（繁中化） | v3.2.1 | [下載 zip](../../releases/tag/JourneyTogetherForever-v3.2.1-zhtw) |
 | AH Snapshot（自製） | v1.3.1 | [下載 zip](../../releases/tag/AHSnapshot-v1.3.1) |
 
 ## 自製插件
@@ -37,6 +37,7 @@ repo 裡的 `JourneyTogetherForever/` 只放改過的檔案，方便看差異；
 
 ## 更新紀錄
 
+- v3.2.1：跟上原作者 v3.2.1（新增各自步調玩法、旅團之友、不等暫離隊友的投票、團體照場景與姿勢、任務詳細頁等內容的翻譯）。
 - v3.1.0：跟上原作者 v3.1.0（新增營火小遊戲、團隊副本、地城縮寫等大量新內容的翻譯）。
 - v2.1.0：地城、首領、地區、任務名稱中文化。
 - v2.0.0：跟上原作者 v2.0.0（新增獨自冒險等新功能的翻譯），並修正幾句被舊譯文蓋掉的說明。

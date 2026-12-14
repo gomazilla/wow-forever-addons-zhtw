@@ -34,6 +34,28 @@ function ns:Fire(event, ...)
   for _, fn in ipairs(listeners[event] or {}) do ns.Guard(event, fn, ...) end
 end
 
+-- Which of this character's fellowships the code acts on (U378, a Friend of another fellowship, SPEC §1.2): "home"
+-- (its own), "friend" (the one it is a Friend of) or nil (the book's clicks: the one the book shows, F:Current).
+-- Events and listeners run in "home" (ns.Guard), a message of the other fellowship in "friend" (Core/Comm.lua), a timer
+-- in the scope it was made in (ns.After).
+function ns.InScope(s, fn, ...)
+  local was = ns.scope
+  if was == s then return fn(...) end
+  ns.scope = s
+  local ok, a, b = pcall(fn, ...)
+  ns.scope = was
+  if not ok then error(a, 0) end
+  return a, b
+end
+local function scoped(fn)
+  local s = ns.scope
+  if not s then return fn end
+  return function(...) return ns.InScope(s, fn, ...) end
+end
+function ns.After(sec, fn) return C_Timer.After(sec, scoped(fn)) end
+function ns.NewTimer(sec, fn) return C_Timer.NewTimer(sec, scoped(fn)) end
+function ns.NewTicker(sec, fn, n) return C_Timer.NewTicker(sec, scoped(fn), n) end
+
 ---------------------------------------------------------------------------
 -- Names. Heroes are stored as "Name-Realm" and shown as "Name".
 ---------------------------------------------------------------------------
@@ -222,7 +244,7 @@ function ns.TimeLeft(sec)
 end
 
 ---------------------------------------------------------------------------
--- Addon versions: "v1.2.3" or "1.2.3-beta" -> { 1, 2, 3 }; nil for a development copy ("v3.1.0").
+-- Addon versions: "v1.2.3" or "1.2.3-beta" -> { 1, 2, 3 }; nil for a development copy ("v3.2.1").
 ---------------------------------------------------------------------------
 function ns.ParseVersion(v)
   if type(v) ~= "string" then return nil end
@@ -231,7 +253,7 @@ function ns.ParseVersion(v)
   return { tonumber(a), tonumber(b), tonumber(c) or 0 }
 end
 
--- A version to show: "dev" for a development copy, whose "v3.1.0" no packager filled in (#138, the check
+-- A version to show: "dev" for a development copy, whose "v3.2.1" no packager filled in (#138, the check
 -- of 26 Nov 2026: Report a bug and the conflict report showed the token).
 function ns.VersionText(v)
   if v == nil then return "?" end
